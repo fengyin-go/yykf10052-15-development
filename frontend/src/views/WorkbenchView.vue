@@ -6,6 +6,14 @@
         <p class="page-desc">{{ meta.desc }}</p>
       </div>
       <div class="page-actions">
+        <RouterLink
+          v-if="meta.key === 'ocsp'"
+          class="btn primary"
+          data-testid="goto-batch-recheck"
+          to="/ocsp-recheck"
+        >
+          多证书批量续查
+        </RouterLink>
         <button class="btn primary" data-testid="open-create" type="button" @click="openCreate">
           登记{{ meta.entity }}
         </button>
@@ -14,6 +22,15 @@
         </button>
       </div>
     </header>
+
+    <RouterLink
+      v-if="meta.key === 'alert'"
+      class="recheck-entry-banner"
+      data-testid="goto-recheck-alerts"
+      to="/ocsp-recheck"
+    >
+      关联在线验证续查的缺回复告警在「批量续查」控制台受理、回查并以原受理号续办 →
+    </RouterLink>
 
     <div class="stat-row">
       <article v-for="item in stats" :key="item.label" class="stat-card">
@@ -192,3 +209,26 @@ async function reload() {
 
 onMounted(reload)
 </script>
+
+<style scoped>
+.recheck-entry-banner {
+  display: block;
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  background: #e7f4ec;
+  border: 1px solid #bfe0cc;
+  border-radius: 10px;
+  color: #175849;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.recheck-entry-banner:hover {
+  background: #dcefe4;
+}
+.page-actions a.btn {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+</style>

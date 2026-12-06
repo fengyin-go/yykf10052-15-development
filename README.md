@@ -77,3 +77,56 @@ npm run dev
 - 各模块的校验和状态流转位于对应的服务文件中。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 在线验证批量续查 + 异常告警续办
+
+在线验证模块在单笔确认之外新增了**多证书批量续查**工作台（前端导航「批量续查」，
+路由 `/ocsp-recheck`，视图 `frontend/src/views/RecheckView.vue`）。后端领域逻辑在
+`backend/app/services/recheck.py`，接口在 `backend/app/routers/recheck.py`，
+场景主数据（V1/V2 14:00 到期、V3 16:00 到期、颁发方、原验证编号）在
+`backend/app/scenario.py` 并播种到 `ocsp` / `certificate` 模块。
+
+验收叙事对应的固定场景：
+
+1. 多选 14:00 到期的 **V1、V2** 一次提交批量续查；16:00 到期的 **V3** 被标记为不在本轮，
+   后端也会拒绝把 V3 放入 14:00 截点的批次。
+2. 批次为每张证书生成续查受理单（`RC-ACPT-V<证书>-<日期>-<序号>`，即后续复用的**原受理号**）。
+   脚本化颁发方：V1 立即返回「证书仍有效」并采纳为取证事实；V2 首轮回执中断、证明被截住，
+   不产生取证事实，自动在 `alert` 模块生成「在线验证缺回复告警」（`ALER-RC-V2-...`），
+   告警待办记录等待回应的证书、V2 原证明以及同批次 V1 证明及其有效期。
+3. 值班员受理告警（可查看原证明）→ 向 V1 送达颁发方更正（更正挂接 V1 首轮原受理号，
+   记录**生效轮次=2**，不替换原取证事实）→ 按受理单回查颁发方请求并以 **V2 原受理号**
+   触发续办；续办成功后 V2 只有一个取证事实（晚到结论与续办回执按「证书+同次请求」幂等归并）。
+4. 批次与告警对同一证书的同次请求（请求键=原受理号）凭办结台账**至多办结一次**，
+   重复处置幂等；V2 中断不影响已取得的 V1 证明，告警托管重试只作用于 V2。
+5. 每条采用的取证结果都标明 `颁发方`、`原验证编号`、`生效时刻`、`有效期至`；
+   处置结果同步回告警待办和通用 `alert` 记录（状态 `已确认` / `已办结·续办取证成功`）。
+
+主要接口（均返回 JSON，动作响应附带最新 `snapshot`）：
+
+| 方法与路径 | 作用 |
+| --- | --- |
+| `GET  /api/recheck/scenario` | 场景全量快照与 12 项不变量校验 `checks/assertions/all_passed` |
+| `GET  /api/recheck/targets` | 可多选凭证及本轮范围（V1/V2 纳入、V3 排除） |
+| `POST /api/recheck/reset` | 重置场景到初始播种状态 |
+| `POST /api/recheck/batches` | 提交批量续查，body `{"cert_keys": ["V1","V2"]}`（也接受 `certs/certificates`、证书编号、验证编号） |
+| `POST /api/recheck/alerts/{ref}/accept` | 受理缺回复告警（ref 可为告警编号 / 工作流 id / 通用 alert id） |
+| `POST /api/recheck/alerts/{ref}/handle` | 回查颁发方请求并以原受理号续办办结 |
+| `POST /api/recheck/corrections/deliver` | 向 V1 送达颁发方更正（body `{"cert_key":"V1"}`） |
+| `POST /api/recheck/issuer/late-response` | 模拟颁发方晚到可用结论（验证归并去重） |
+| `POST /api/recheck/issuer/recover` | 模拟颁发方回执链路恢复 |
+| `POST /api/recheck/run-script` | 一键按完整叙事回放并返回终态快照 |
+
+兼容别名：`POST /api/ocsp/batch-recheck`、`POST/GET /api/ocsp/recheck`、
+`GET /api/ocsp/recheck-scenario`、`POST /api/alert/{id}/retry|continue|recheck|accept`；
+通用告警动作接口 `POST /api/alert/{id}/actions` 也支持动作名 `回查并续办` / `受理告警`
+（`AlertService` 分派到同一工作流）。
+
+场景验收测试：`backend/tests/test_ocsp_batch_scenario.py`（17 个用例，覆盖选证边界、
+首轮回执、缺回复告警、受理与更正轮次、原受理号续办、单取证事实、幂等办结、晚到归并、
+通用告警动作分派与一键回放）。运行：
+
+```bash
+cd backend && .venv/bin/pytest -q
+```
+

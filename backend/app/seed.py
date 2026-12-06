@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.scenario import scenario_certificate_rows, scenario_ocsp_rows
+
 SEED_ROWS: dict[str, list[dict[str, Any]]] = {
     "certificate": [{'id': 1,
   'status': '草稿',
@@ -605,3 +607,12 @@ SEED_ROWS: dict[str, list[dict[str, Any]]] = {
   '负责人': '额度管理样例3',
   '附注': '额度管理样例3'}]
 }
+
+# 批量续查验收场景的 V1/V2（14:00 到期）与 V3（16:00 到期）主数据，
+# 追加到证书管理与在线验证两个通用模块，供多选续查与异常告警流程使用。
+SEED_ROWS["certificate"].extend(scenario_certificate_rows())
+SEED_ROWS["ocsp"].extend(scenario_ocsp_rows())
+
+# 批量续查工作流的聚合状态以单文档形式存放在独立模块键下，
+# 首次访问时由 RecheckWorkflow 初始化为完整场景状态。
+SEED_ROWS["ocsp_recheck"] = []
